@@ -1,0 +1,390 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Smart Photo Album — CloudFormation template (T1).
+  Creates: 2 Lambda functions, API Gateway, 2 S3 buckets (frontend + photos).
+
+# ---------------------------------------------------------------
+# Parameters — fill in at stack creation time
+# ---------------------------------------------------------------
+Parameters:
+  UniquePrefix:
+    Type: String
+    Default: pm4084-cf-photo-album
+    Description: A unique prefix for S3 bucket names (must be globally unique)
+
+# ---------------------------------------------------------------
+# Resources
+# ---------------------------------------------------------------
+Resources:
+
+  # ====================
+  # IAM Role for Lambdas
+  # ====================
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${UniquePrefix}-cf-lambda-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: LambdaServiceAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:HeadObject
+                  - s3:PutObject
+                Resource: !Sub 'arn:aws:s3:::${UniquePrefix}-photos-bucket/*'
+              - Effect: Allow
+                Action:
+                  - rekognition:DetectLabels
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - lex:RecognizeText
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - es:ESHttp*
+                Resource: '*'
+
+  # ====================
+  # S3 Bucket — Photos (B2)
+  # ====================
+  PhotosBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${UniquePrefix}-photos-bucket'
+
+  # ====================
+  # S3 Bucket — Frontend (B1) with Static Website Hosting
+  # ====================
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${UniquePrefix}-frontend-bucket'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+      WebsiteConfiguration:
+        IndexDocument: index.html
+
+  # Public read policy for frontend bucket
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: PublicReadGetObject
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub 'arn:aws:s3:::${UniquePrefix}-frontend-bucket/*'
+
+  # ====================
+  # Lambda Function — LF1 (index-photos)
+  # ====================
+  IndexPhotosFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${UniquePrefix}-index-photos'
+      Runtime: python3.12
+      Handler: lambda_function.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Code:
+        ZipFile: |
+          import json
+          import boto3
+          import datetime
+          import urllib.parse
+
+          REGION = 'us-east-1'
+
+          def lambda_handler(event, context):
+              s3_client = boto3.client('s3')
+              rekognition_client = boto3.client('rekognition')
+
+              record = event['Records'][0]
+              bucket = record['s3']['bucket']['name']
+              key = urllib.parse.unquote_plus(record['s3']['object']['key'])
+
+              # Detect labels using Rekognition
+              rekog_resp = rekognition_client.detect_labels(
+                  Image={'S3Object': {'Bucket': bucket, 'Name': key}},
+                  MaxLabels=10, MinConfidence=70
+              )
+              labels = [l['Name'].lower() for l in rekog_resp['Labels']]
+
+              # Get custom labels from metadata
+              head = s3_client.head_object(Bucket=bucket, Key=key)
+              custom = head.get('Metadata', {}).get('customlabels', '')
+              if custom:
+                  labels.extend([c.strip().lower() for c in custom.split(',') if c.strip()])
+
+              document = {
+                  'objectKey': key,
+                  'bucket': bucket,
+                  'createdTimestamp': datetime.datetime.now().isoformat(),
+                  'labels': labels
+              }
+
+              print(f"Indexed: {json.dumps(document)}")
+              # NOTE: OpenSearch indexing code should be added here
+              # with the opensearchpy library (requires a Lambda Layer)
+
+              return {'statusCode': 200, 'body': json.dumps('Photo indexed')}
+
+  # ====================
+  # Lambda Function — LF2 (search-photos)
+  # ====================
+  SearchPhotosFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${UniquePrefix}-search-photos'
+      Runtime: python3.12
+      Handler: lambda_function.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Code:
+        ZipFile: |
+          import json
+          import boto3
+
+          def lambda_handler(event, context):
+              query = event.get('queryStringParameters', {})
+              q = query.get('q', '') if query else ''
+
+              headers = {
+                  'Access-Control-Allow-Origin': '*',
+                  'Access-Control-Allow-Headers': 'Content-Type,X-Amz-Date,Authorization,X-Api-Key',
+                  'Access-Control-Allow-Methods': 'GET,OPTIONS'
+              }
+
+              if not q:
+                  return {'statusCode': 200, 'headers': headers, 'body': json.dumps({'results': []})}
+
+              # NOTE: Lex + OpenSearch integration should be added here
+              # with the opensearchpy library (requires a Lambda Layer)
+
+              print(f"Search query: {q}")
+              return {'statusCode': 200, 'headers': headers, 'body': json.dumps({'results': []})}
+
+  # ====================
+  # API Gateway — REST API
+  # ====================
+  PhotoAlbumAPI:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub '${UniquePrefix}-api'
+      Description: AI Photo Search API
+      BinaryMediaTypes:
+        - 'image/png'
+        - 'image/jpeg'
+        - 'image/jpg'
+
+  # /search resource
+  SearchResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !GetAtt PhotoAlbumAPI.RootResourceId
+      PathPart: search
+      RestApiId: !Ref PhotoAlbumAPI
+
+  # GET /search method -> Lambda LF2
+  SearchGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PhotoAlbumAPI
+      ResourceId: !Ref SearchResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      ApiKeyRequired: true
+      RequestParameters:
+        method.request.querystring.q: true
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SearchPhotosFunction.Arn}/invocations'
+
+  # /photos resource
+  PhotosResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !GetAtt PhotoAlbumAPI.RootResourceId
+      PathPart: photos
+      RestApiId: !Ref PhotoAlbumAPI
+
+  # /photos/{filename} resource
+  PhotosFilenameResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      ParentId: !Ref PhotosResource
+      PathPart: '{filename}'
+      RestApiId: !Ref PhotoAlbumAPI
+
+  # PUT /photos/{filename} method -> S3 Proxy
+  PhotosPutMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PhotoAlbumAPI
+      ResourceId: !Ref PhotosFilenameResource
+      HttpMethod: PUT
+      AuthorizationType: NONE
+      ApiKeyRequired: true
+      RequestParameters:
+        method.request.path.filename: true
+        method.request.header.x-amz-meta-customLabels: false
+        method.request.header.Content-Type: false
+      Integration:
+        Type: AWS
+        IntegrationHttpMethod: PUT
+        Credentials: !GetAtt APIGatewayS3Role.Arn
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:s3:path/${UniquePrefix}-photos-bucket/{key}'
+        RequestParameters:
+          integration.request.path.key: method.request.path.filename
+          integration.request.header.x-amz-meta-customLabels: method.request.header.x-amz-meta-customLabels
+          integration.request.header.Content-Type: method.request.header.Content-Type
+        IntegrationResponses:
+          - StatusCode: '200'
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+      MethodResponses:
+        - StatusCode: '200'
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # CORS OPTIONS for /search
+  SearchOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PhotoAlbumAPI
+      ResourceId: !Ref SearchResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+        IntegrationResponses:
+          - StatusCode: '200'
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+      MethodResponses:
+        - StatusCode: '200'
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # CORS OPTIONS for /photos/{filename}
+  PhotosOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PhotoAlbumAPI
+      ResourceId: !Ref PhotosFilenameResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+        IntegrationResponses:
+          - StatusCode: '200'
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,x-amz-meta-customLabels'"
+              method.response.header.Access-Control-Allow-Methods: "'PUT,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+      MethodResponses:
+        - StatusCode: '200'
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # IAM Role for API Gateway to access S3
+  APIGatewayS3Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${UniquePrefix}-cf-apigw-s3-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: S3Access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub 'arn:aws:s3:::${UniquePrefix}-photos-bucket/*'
+
+  # Lambda permission for API Gateway to invoke LF2
+  SearchLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SearchPhotosFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${PhotoAlbumAPI}/*'
+
+  # API Deployment
+  APIDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - SearchGetMethod
+      - PhotosPutMethod
+      - SearchOptionsMethod
+      - PhotosOptionsMethod
+    Properties:
+      RestApiId: !Ref PhotoAlbumAPI
+
+  # API Stage
+  APIStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref PhotoAlbumAPI
+      DeploymentId: !Ref APIDeployment
+      StageName: v1
+
+# ---------------------------------------------------------------
+# Outputs
+# ---------------------------------------------------------------
+Outputs:
+  FrontendURL:
+    Description: Public URL of the frontend S3 website
+    Value: !GetAtt FrontendBucket.WebsiteURL
+
+  APIEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub 'https://${PhotoAlbumAPI}.execute-api.${AWS::Region}.amazonaws.com/v1'
+
+  PhotosBucketName:
+    Description: Name of the photos S3 bucket
+    Value: !Ref PhotosBucket
+
+  FrontendBucketName:
+    Description: Name of the frontend S3 bucket
+    Value: !Ref FrontendBucket

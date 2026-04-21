@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Photo Album</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Smart Photo Album</h1>
+            <p>Search photos using natural language or upload new ones</p>
+        </header>
+
+        <!-- Search Section -->
+        <section class="search-section">
+            <h2>Search Photos</h2>
+            <div class="search-bar">
+                <input type="text" id="search-input" placeholder="e.g., show me dogs and cats" />
+                <button id="search-btn" onclick="searchPhotos()">Search</button>
+            </div>
+            <div id="search-results" class="results-grid">
+                <!-- Photos will appear here -->
+            </div>
+            <p id="no-results" class="hidden">No photos found. Try a different search.</p>
+        </section>
+
+        <!-- Upload Section -->
+        <section class="upload-section">
+            <h2>Upload Photo</h2>
+            <div class="upload-form">
+                <div class="form-group">
+                    <label for="photo-file">Select Photo:</label>
+                    <input type="file" id="photo-file" accept="image/png, image/jpeg, image/jpg" />
+                </div>
+                <div class="form-group">
+                    <label for="custom-labels">Custom Labels (optional, comma-separated):</label>
+                    <input type="text" id="custom-labels" placeholder="e.g., Sam, Birthday, NYC" />
+                </div>
+                <button id="upload-btn" onclick="uploadPhoto()">Upload</button>
+            </div>
+            <p id="upload-status" class="hidden"></p>
+        </section>
+    </div>
+
+    <script src="scripts.js"></script>
+</body>
+</html>

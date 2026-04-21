@@ -1,0 +1,30 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+
+  build:
+    commands:
+      # Package and deploy LF1 (index-photos)
+      - echo "Packaging index-photos Lambda..."
+      - cd index-photos
+      - pip install -r requirements.txt -t .
+      - zip -r ../index-photos.zip .
+      - cd ..
+      - echo "Deploying index-photos Lambda..."
+      - aws lambda update-function-code --function-name index-photos --zip-file fileb://index-photos.zip
+
+      # Package and deploy LF2 (search-photos)
+      - echo "Packaging search-photos Lambda..."
+      - cd search-photos
+      - pip install -r requirements.txt -t .
+      - zip -r ../search-photos.zip .
+      - cd ..
+      - echo "Deploying search-photos Lambda..."
+      - aws lambda update-function-code --function-name search-photos --zip-file fileb://search-photos.zip
+
+  post_build:
+    commands:
+      - echo "Lambda deployment complete."

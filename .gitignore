@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.Python
+venv/
+env/
+.env
+
+# Pip-installed dependencies (we only keep source + requirements.txt)
+lambda-functions/*/bin/
+lambda-functions/*/certifi*/
+lambda-functions/*/charset_normalizer*/
+lambda-functions/*/dateutil*/
+lambda-functions/*/idna*/
+lambda-functions/*/opensearchpy*/
+lambda-functions/*/opensearch_py*/
+lambda-functions/*/python_dateutil*/
+lambda-functions/*/requests*/
+lambda-functions/*/requests_aws4auth*/
+lambda-functions/*/six*/
+lambda-functions/*/urllib3*/
+lambda-functions/*/__pycache__/
+lambda-functions/*/*.dist-info/
+lambda-functions/*/*.so
+
+# Build artifacts
+*.zip
+build/
+dist/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Generated SDK (optional — include if you want to commit it)
+apiGateway-js-sdk/
