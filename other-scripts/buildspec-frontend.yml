@@ -1,0 +1,15 @@
+version: 0.2
+
+# Frontend build: extract only the front-end/ folder contents
+# so the S3 deploy puts files at the bucket root.
+
+phases:
+  build:
+    commands:
+      - echo "Extracting front-end folder for S3 deploy..."
+      - ls -la front-end/
+
+artifacts:
+  base-directory: front-end
+  files:
+    - '**/*'
