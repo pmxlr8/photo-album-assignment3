@@ -1,3 +1,4 @@
+// Photo Album v1.1 — auto-deployed by CodePipeline at 2026-04-26
 // =============================================================
 // Configuration — update these after deploying your API Gateway
 // =============================================================
