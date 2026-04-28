@@ -2,7 +2,7 @@
 // =============================================================
 // Configuration — update these after deploying your API Gateway
 // =============================================================
-const API_BASE_URL = 'https://xvdo2v8616.execute-api.us-east-1.amazonaws.com/v1';
+const API_BASE_URL = 'https://xvdo2v8616.execute-api.us-east-1.amazonaws.com/v1.2';
 const API_KEY = 'jlj0pY6LBY66A8Xgbl61Y4rqSE6DxUOs28SHcNew';
 
 // =============================================================
